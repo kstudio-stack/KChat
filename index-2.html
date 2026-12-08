@@ -1,0 +1,1540 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>K Chat</title>
+<style>
+  /* ---------- Colors (change these to re-theme) ---------- */
+  :root {
+    --bg: #f5f7fb;        /* page background */
+    --panel: #ffffff;     /* top bar + input bar */
+    --mine: #1a73e8;      /* my bubbles + buttons */
+    --theirs: #e8ecf3;    /* other people's bubbles */
+    --ink: #1c2330;       /* main text */
+    --muted: #7b8498;     /* small text */
+    --line: #e1e6ef;      /* borders */
+    --danger: #d93025;    /* delete / errors */
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  [hidden] { display: none !important; }   /* makes the hidden attribute always win */
+  html, body { height: 100%; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* ---------- Top bar ---------- */
+  header, .bar {
+    background: var(--panel);
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  #title { flex: 1; font-weight: 700; font-size: 18px; }
+  .devbadge {
+    font-size: 11px; font-weight: 700; color: #fff;
+    background: var(--mine); border-radius: 8px; padding: 2px 7px;
+  }
+  .linkbtn {
+    background: none; border: 0; color: var(--mine);
+    font-size: 15px; font-weight: 600; padding: 4px 6px;
+  }
+
+  /* ---------- Each screen fills the space under the top bar ---------- */
+  .view { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+  /* Login screen */
+  #loginView { justify-content: center; padding: 24px; gap: 12px; }
+  #loginView h1 { font-size: 26px; }
+  #loginView p { color: var(--muted); }
+  #loginError, #roomsEmpty { color: var(--danger); min-height: 20px; font-size: 14px; }
+
+  /* Shared input + button look */
+  input {
+    font-size: 16px; padding: 12px 14px;
+    border: 1px solid #cdd5e3; border-radius: 22px;
+    outline: none; background: #fff; color: var(--ink);
+  }
+  input:focus { border-color: var(--mine); }
+  .btn {
+    font-size: 16px; padding: 12px 20px; border: 0; border-radius: 22px;
+    background: var(--mine); color: #fff; font-weight: 600;
+  }
+  .btn:disabled { opacity: .5; }
+
+  /* Add room / Create room buttons and form */
+  .actions { display: flex; gap: 10px; }
+  .actions .btn { flex: 1; padding: 12px 10px; }
+  .btn.alt { background: #fff; color: var(--mine); border: 1.5px solid var(--mine); }
+  .card {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  }
+  .card h2 { font-size: 17px; }
+  .card .row { display: flex; gap: 10px; align-items: center; }
+  .err { color: var(--danger); font-size: 14px; min-height: 18px; }
+
+  /* Rooms list */
+  #roomsView { padding: 14px; gap: 10px; overflow-y: auto; }
+  .room {
+    text-align: left; font-size: 17px; font-weight: 600;
+    padding: 16px; border-radius: 14px; border: 1px solid var(--line);
+    background: var(--panel); color: var(--ink);
+  }
+
+  /* Messages */
+  #messages {
+    flex: 1; overflow-y: auto; padding: 14px 12px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  /* One row per message. The row is what gets highlighted when selected. */
+  .mrow {
+    display: flex; padding: 2px 12px; margin: 0 -12px;
+    user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  .mrow.mine { justify-content: flex-end; }
+  .mrow.selected { background: rgba(26,115,232,.22); }   /* WhatsApp-style highlight */
+  .msg {
+    max-width: 78%; padding: 8px 12px; border-radius: 14px;
+    background: var(--theirs); word-wrap: break-word; line-height: 1.35;
+  }
+  .msg.mine { background: var(--mine); color: #fff; }
+  .msg .name { font-size: 12px; font-weight: 700; margin-bottom: 2px; opacity: .75; }
+  .msg .time { font-size: 11px; margin-top: 3px; opacity: .6; text-align: right; }
+  /* A deleted message: plain dashed box with "Deleted by ..." */
+  .msg.deleted, .msg.mine.deleted {
+    background: transparent; color: var(--muted); font-style: italic;
+    border: 1px dashed #c3cadb;
+  }
+  .empty { margin: auto; color: var(--muted); text-align: center; }
+
+  /* Message input bar */
+  #form {
+    display: flex; gap: 8px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: var(--panel); border-top: 1px solid var(--line);
+  }
+  #text { flex: 1; }
+
+  /* ---------- Selection bar (replaces the top bar while messages are selected) ---------- */
+  .iconbtn {
+    background: none; border: 0; color: var(--ink); font-size: 22px;
+    padding: 4px 8px; display: flex; align-items: center;
+  }
+  .iconbtn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2;
+                 stroke-linecap: round; stroke-linejoin: round; }
+  #selCount { flex: 1; font-weight: 700; font-size: 18px; }
+  .devbtn {
+    font-size: 13px; font-weight: 700; color: #fff; background: var(--mine);
+    border: 0; border-radius: 14px; padding: 7px 12px;
+  }
+
+  /* ---------- Pop-up (used for delete confirm and the DEV Read window) ---------- */
+  .modal {
+    position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 50;
+    display: flex; align-items: center; justify-content: center; padding: 16px;
+  }
+  .modalBox {
+    background: var(--panel); border-radius: 16px; padding: 18px;
+    width: min(100%, 420px); max-height: 80%; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .modalBox h2 { font-size: 18px; }
+  #modalBody { white-space: pre-wrap; word-wrap: break-word; font-size: 15px; line-height: 1.4; }
+  .modalBtns { display: flex; justify-content: flex-end; gap: 10px; align-items: center; }
+  .btn.danger { background: var(--danger); }
+  .rinfo { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 8px; }
+  .rinfo b { color: var(--muted); font-weight: 600; }
+
+  /* ---------- DEV panel page ---------- */
+  button.devbadge { border: 0; padding: 5px 10px; font-size: 12px; border-radius: 12px; }
+  #devView { overflow: hidden; }
+  .tabs { display: flex; background: var(--panel); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+  .tab {
+    flex: 1; padding: 12px 6px; font-size: 15px; font-weight: 700; background: none;
+    border: 0; color: var(--muted); border-bottom: 3px solid transparent;
+  }
+  .tab.on { color: var(--mine); border-bottom-color: var(--mine); }
+  #devNote { padding: 8px 14px 0; flex-shrink: 0; }
+  #devList { flex: 1; min-height: 0; overflow-y: auto; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .drow {
+    display: flex; align-items: center; gap: 8px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 14px; padding: 12px;
+  }
+  .dname { flex: 1; font-weight: 600; word-break: break-word; }
+  .dsub { font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+  .dhead { font-weight: 700; font-size: 17px; }
+  .smallbtn {
+    font-size: 12px; font-weight: 700; border: 0; border-radius: 12px;
+    padding: 7px 10px; background: var(--mine); color: #fff; white-space: nowrap;
+  }
+  .smallbtn.alt { background: #fff; color: var(--mine); border: 1.5px solid var(--mine); }
+  .smallbtn.danger { background: var(--danger); }
+
+  /* ---------- Password fields with an eye button ---------- */
+  .pw { position: relative; display: flex; }
+  .pw input { width: 100%; padding-right: 46px; }
+  .eye {
+    position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+    background: none; border: 0; padding: 6px; color: var(--muted); display: flex;
+  }
+  .eye svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2;
+             stroke-linecap: round; stroke-linejoin: round; }
+  .err.ok { color: #188038; }               /* green success message */
+  .devform { margin: 14px; }
+
+  /* ---------- Strip at the top of the chat page (Call button, Clear chat for devs) ---------- */
+  #chatStrip {
+    display: flex; justify-content: flex-end; align-items: center; padding: 6px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+
+  /* ---------- Call button in the top bar ---------- */
+  .calltop {
+    display: flex; align-items: center; gap: 5px; border: 0; border-radius: 14px;
+    padding: 6px 11px; font-size: 13px; font-weight: 700; color: #fff; background: var(--mine);
+  }
+  .calltop.live { background: #188038; }                    /* green: a call is going on in this room */
+  .calltop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2;
+                 stroke-linecap: round; stroke-linejoin: round; }
+
+  /* ---------- Voice call bars ---------- */
+  .callbar {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    background: #e8f0fe; border-bottom: 1px solid var(--line); flex-shrink: 0;
+  }
+  #callBar { background: #e6f4ea; }                         /* green while you are in a call */
+  .calltext { flex: 1; font-weight: 600; font-size: 14px; word-break: break-word; }
+
+  /* Keep top bar buttons on one line */
+  header button, .bar button { white-space: nowrap; flex-shrink: 0; }
+</style>
+</head>
+<body>
+
+<!-- Top bar: back button, title, log out -->
+<header id="topBar">
+  <button id="back" class="linkbtn" hidden>‹ Back</button>
+  <span id="title">K Chat</span>
+  <!-- Voice call button: shown on the chat page -->
+  <button id="callTop" class="calltop" hidden aria-label="Voice call">
+    <svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.2a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/></svg>
+    <span id="callTopText">Call</span>
+  </button>
+  <button id="devbadge" class="devbadge" hidden>DEV panel</button>
+  <button id="logout" class="linkbtn" hidden>Log out</button>
+</header>
+
+<!-- Selection bar: shows instead of the top bar when messages are selected (long press) -->
+<div id="selBar" class="bar" hidden>
+  <button id="selClose" class="iconbtn" aria-label="Cancel selection">&#10005;</button>
+  <span id="selCount">1</span>
+  <!-- Delete icon: everyone (own messages; devs can delete any) -->
+  <button id="selDelete" class="iconbtn" aria-label="Delete">
+    <svg viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 11v6M14 11v6"/></svg>
+  </button>
+  <!-- Read button: developers only -->
+  <button id="selRead" class="devbtn" hidden>Read (DEV)</button>
+</div>
+
+<!-- Voice call: banner when a call is going on in one of your rooms -->
+<div id="callBanner" class="callbar" hidden>
+  <span id="callBannerText" class="calltext"></span>
+  <button id="callJoin" class="smallbtn">Join</button>
+</div>
+<!-- Voice call: bar while you are in a call -->
+<div id="callBar" class="callbar" hidden>
+  <div class="calltext"><div id="callTitle"></div><div id="callNames" class="dsub"></div></div>
+  <button id="callMute" class="smallbtn alt">Mute</button>
+  <button id="callHang" class="smallbtn danger">Hang up</button>
+</div>
+<!-- The sound of the other people in the call is played from here -->
+<div id="callAudio" hidden></div>
+
+<!-- Screen 1: password login (no ID, only password) -->
+<div id="loginView" class="view">
+  <h1>K Chat</h1>
+  <p>Enter your password to open your chats.</p>
+  <input id="pass" type="password" placeholder="Password" autocomplete="off">
+  <div id="loginError"></div>
+  <button id="loginBtn" class="btn">Open</button>
+</div>
+
+<!-- Screen 2: list of rooms this user can open -->
+<div id="roomsView" class="view" hidden>
+  <!-- Buttons: everyone sees "Add room". Only developers see "Create room". -->
+  <div id="roomActions" class="actions">
+    <button id="addRoomBtn" class="btn">Add room</button>
+    <button id="createRoomBtn" class="btn alt" hidden>Create room (DEV)</button>
+  </div>
+
+  <!-- One form used for both Add room and Create room -->
+  <div id="roomForm" class="card" hidden>
+    <h2 id="formTitle"></h2>
+    <input id="rfName" type="text" placeholder="Room name" autocomplete="off" maxlength="30">
+    <input id="rfPass" type="password" placeholder="Room password" autocomplete="off">
+    <div id="rfError" class="err"></div>
+    <div class="row">
+      <button id="rfSubmit" class="btn">Add room</button>
+      <button id="rfCancel" class="linkbtn" type="button">Cancel</button>
+    </div>
+  </div>
+
+  <div id="roomsEmpty"></div>
+  <div id="roomList" style="display:flex;flex-direction:column;gap:10px"></div>
+</div>
+
+<!-- Screen 3: the chat itself -->
+<div id="chatView" class="view" hidden>
+  <!-- Top strip: voice Call button for everyone, Clear chat (DEV) for developers -->
+  <div id="chatStrip" hidden>
+    <button id="clearChat" class="smallbtn danger">Clear chat (DEV)</button>
+  </div>
+  <div id="messages"></div>
+  <form id="form">
+    <input id="text" type="text" placeholder="Type a message" autocomplete="off" maxlength="500">
+    <button id="send" class="btn" type="submit">Send</button>
+  </form>
+</div>
+
+<!-- Screen 4: DEV panel (developers only) -->
+<div id="devView" class="view" hidden>
+  <div class="tabs">
+    <button id="tabUsers" class="tab on">Users (DEV)</button>
+    <button id="tabRooms" class="tab">Rooms (DEV)</button>
+  </div>
+  <div id="devNote" class="err"></div>
+
+  <!-- Users tab: create a new user -->
+  <div id="devUserForm" class="card devform">
+    <h2>Create a user (DEV)</h2>
+    <input id="nuName" type="text" placeholder="Name" autocomplete="off" maxlength="30">
+    <input id="nuPass" type="password" placeholder="Password" autocomplete="off">
+    <div id="nuMsg" class="err"></div>
+    <button id="nuBtn" class="btn">Create user (DEV)</button>
+  </div>
+
+  <!-- Rooms tab: your rooms with Info and Delete -->
+  <div id="devList" hidden></div>
+</div>
+
+<!-- Pop-up window (delete confirm + DEV read) -->
+<div id="modal" class="modal" hidden>
+  <div class="modalBox">
+    <h2 id="modalTitle"></h2>
+    <div id="modalBody"></div>
+    <div class="modalBtns">
+      <button id="modalCancel" class="linkbtn" type="button">Cancel</button>
+      <button id="modalOk" class="btn" type="button">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // If anything fails, show the error text on screen so we can see what is wrong
+  function showErr(msg) {
+    var el = document.getElementById("loginError");
+    if (el) el.textContent = "Error: " + msg;
+  }
+  window.addEventListener("error", function (e) { showErr(e.message); });
+  window.addEventListener("unhandledrejection", function (e) {
+    showErr((e.reason && e.reason.message) || e.reason);
+  });
+</script>
+<script type="module">
+  // ---------- 1. Load Firebase (v10 SDK from Google's CDN) ----------
+  // Firestore = users (passwords). Realtime Database = chat messages.
+  let initializeApp, getFirestore, doc, getDoc, setDoc, updateDoc, arrayUnion,
+      arrayRemove, deleteField,
+      getDatabase, ref, push, set, update, query, limitToLast,
+      onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect, get, serverTimestamp;
+  try {
+    const base = "https://www.gstatic.com/firebasejs/10.12.2/";
+    ({ initializeApp } = await import(base + "firebase-app.js"));
+    ({ getFirestore, doc, getDoc, setDoc, updateDoc, arrayUnion,
+       arrayRemove, deleteField } = await import(base + "firebase-firestore.js"));
+    ({ getDatabase, ref, push, set, update, query, limitToLast,
+       onChildAdded, onChildChanged, onChildRemoved, onValue, onDisconnect, get, serverTimestamp } = await import(base + "firebase-database.js"));
+  } catch (err) {
+    showErr("Could not load Firebase. Check your internet and reopen the app.");
+    throw err;
+  }
+
+  // ---------- 2. PASTE YOUR FIREBASE CONFIG HERE ----------
+  // Firebase Console > Project settings > Your apps > Web app > Config
+  const firebaseConfig = {
+    apiKey: "AIzaSyD3sbTXJkOHgLOZ_ZqEZVPTgJZ4zV5twbs",
+    authDomain: "studio-ot8to.firebaseapp.com",
+    // Firebase Console > Realtime Database > Data tab: the link shown at the top
+    // looks like https://xxxx-default-rtdb.<region>.firebasedatabase.app
+    databaseURL: "https://studio-ot8to-default-rtdb.asia-southeast1.firebasedatabase.app",
+    projectId: "studio-ot8to",
+    storageBucket: "studio-ot8to.firebasestorage.app",
+    messagingSenderId: "46153889424",
+    appId: "1:46153889424:web:f464573e207a0f33dbca15"
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app);                  // Firestore: users
+
+  // Realtime Database: messages (only works after you paste the databaseURL above)
+  const rtdbOk = !firebaseConfig.databaseURL.includes("PASTE");
+  const rtdb = rtdbOk ? getDatabase(app) : null;
+  if (!rtdbOk) showErr("Add your Realtime Database URL (databaseURL) in the config.");
+
+  // ---------- 3. Page elements + app state ----------
+  const $ = (id) => document.getElementById(id);
+
+  let me = null;            // the logged-in user: { name, rooms, developer }
+  let currentRoom = null;   // id of the room that is open now
+  let stopListening = null; // function that stops the live message listener
+  let myCode = null;        // the password the user typed (kept only in memory)
+  let roomsField = "Rooms";  // name of the rooms field in the user's document
+
+  // Who may delete messages?  Everyone can delete THEIR OWN messages. Developers can delete anyone's.
+  // Change this to true if you want every user to be able to delete ANY message.
+  const ANYONE_CAN_DELETE_ANY = false;
+
+  let devOpen = false;      // true while the DEV panel is open
+  let devDetail = null;     // null = list page, or { type: "room" | "user", id } = info page
+
+  const msgData = new Map();   // message id -> message data of the open room
+  const selected = new Set();  // ids of the messages that are selected right now
+
+  // Makes a random public id for a user (like "9f3a1c..."). It is NOT the password.
+  // Rooms use it to remember who the members are.
+  function newId() {
+    const a = new Uint8Array(12);
+    crypto.getRandomValues(a);
+    return [...a].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }
+
+  // Show only one screen at a time
+  function show(viewId) {
+    for (const v of ["loginView", "roomsView", "chatView", "devView"]) $(v).hidden = (v !== viewId);
+  }
+
+  // ---------- 4. Login: the password IS the document id inside the "Users" collection ----------
+  // Each user is one document:   Users / <password>
+  // with fields: name, rooms, developer
+  async function login(code) {
+    if (code.includes("/")) return false;        // "/" is not allowed in a document id
+    // If no document with this id exists, snap.exists() is false = wrong password
+    const snap = await getDoc(doc(db, "Users", code));
+    if (!snap.exists()) return false;            // wrong password
+
+    const d = snap.data();
+    // Field names work in capital or small letters (Name / name, etc.)
+    const rooms = d.Rooms ?? d.rooms;
+    me = {
+      name: d.Name || d.name || "User",          // name shown in chat
+      rooms: Array.isArray(rooms) ? rooms : [],  // room ids this user can open
+      developer: (d.Developer ?? d.developer) === true   // true = extra options
+    };
+    myCode = code;
+    roomsField = d.Rooms !== undefined ? "Rooms" : (d.rooms !== undefined ? "rooms" : "Rooms");
+    // Public id of this user. Old users do not have one yet, so make it once and save it.
+    me.uid = d.Uid || null;
+    if (!me.uid) {
+      const fresh = newId();
+      try {
+        await updateDoc(doc(db, "Users", code), { Uid: fresh });
+        me.uid = fresh;
+      } catch (e) { console.error(e); }          // if this fails the member list is just skipped
+    }
+    $("logout").hidden = false;
+    $("devbadge").hidden = !me.developer;
+    showRooms();
+    return true;
+  }
+
+  $("loginBtn").addEventListener("click", async () => {
+    const code = $("pass").value.trim();
+    if (!code) return;
+    $("loginBtn").disabled = true;
+    $("loginError").textContent = "";
+    try {
+      const ok = await login(code);
+      if (!ok) $("loginError").textContent = "Wrong password.";
+    } catch (err) {
+      // Show the real reason (e.g. permission-denied) so it is easy to fix
+      $("loginError").textContent = "Could not connect: " + (err.code || err.message);
+      console.error(err);
+    }
+    $("loginBtn").disabled = false;
+  });
+  // Pressing Enter on the keyboard also logs in
+  $("pass").addEventListener("keydown", (e) => { if (e.key === "Enter") $("loginBtn").click(); });
+
+  // Log out: forget the password and go back to the login screen
+  $("logout").addEventListener("click", () => {
+    devOpen = false; devDetail = null;
+    hangUp();                        // leave a call if I am in one
+    unwatchCalls();
+    leaveRoom();
+    localStorage.removeItem("kchatCode");
+    me = null; myCode = null;
+    $("pass").value = "";
+    resetEyes();
+    $("logout").hidden = true;
+    $("back").hidden = true;
+    $("devbadge").hidden = true;
+    $("title").textContent = "K Chat";
+    show("loginView");
+  });
+
+  // ---------- 5. Rooms list (always shown after login) ----------
+  // Leave the open room: stop listening to its messages
+  function leaveRoom() {
+    if (stopListening) stopListening();
+    stopListening = null;
+    currentRoom = null;
+    updateCallButton();                 // hides the top Call button
+    clearSelection();   // un-select any selected messages
+    msgData.clear();
+  }
+
+  function showRooms() {
+    devOpen = false; devDetail = null;
+    $("devbadge").hidden = !(me && me.developer);   // DEV panel button is shown on the rooms page
+    watchCalls();                    // listen for calls in my rooms
+    $("title").textContent = "K Chat";
+    $("back").hidden = true;
+    show("roomsView");
+    closeForm();
+    $("createRoomBtn").hidden = !me.developer;   // only developers can create rooms
+    $("roomsEmpty").textContent = me.rooms.length ? "" : "No chat rooms yet for this account.";
+    $("roomList").innerHTML = "";
+
+    for (const roomId of me.rooms) {
+      const btn = document.createElement("button");
+      btn.className = "room";
+      btn.textContent = roomId;                  // shows the room id first
+      btn.addEventListener("click", () => openRoom(roomId));
+      $("roomList").appendChild(btn);
+
+      // Look at the room document (optional title, deleted / removed flags, member list)
+      getDoc(doc(db, "rooms", roomId)).then(async (snap) => {
+        if (!snap.exists()) return;                          // hand-made room without a document
+        const r = snap.data();
+
+        // A developer deleted this room, or removed me from it: take it off my list
+        const removed = Array.isArray(r.removed) && me.uid && r.removed.includes(me.uid);
+        if (r.deleted === true || removed) {
+          btn.remove();
+          me.rooms = me.rooms.filter((x) => x !== roomId);
+          $("roomsEmpty").textContent = me.rooms.length ? "" : "No chat rooms yet for this account.";
+          try { await updateDoc(doc(db, "Users", myCode), { [roomsField]: arrayRemove(roomId) }); }
+          catch (e) { console.error(e); }
+          return;
+        }
+
+        if (r.title) btn.textContent = r.title;              // show the nice title if there is one
+
+        // Make sure I am in the room's member list, so developers can see me there
+        if (me.uid && (!r.members || r.members[me.uid] !== me.name)) {
+          updateDoc(doc(db, "rooms", roomId), { ["members." + me.uid]: me.name }).catch(() => {});
+        }
+      }).catch(() => {});
+    }
+  }
+
+  // Back button: leave the room and return to the rooms list
+  $("back").addEventListener("click", () => {
+    // Inside a DEV info page: go back to the DEV list first
+    if (devOpen && devDetail) { devDetail = null; renderDev(); return; }
+    leaveRoom();
+    showRooms();
+  });
+
+  // ---------- 6. Add room / Create room ----------
+  // A room has a name and a password. The password is saved only as a scrambled
+  // code (SHA-256 hash) in Firestore at  rooms/<name>  -> { passHash, createdBy }
+
+  // Small SHA-256 function (works everywhere, no extra library)
+  function sha256Hex(text) {
+    const bytes = new TextEncoder().encode(text);
+    // First 64 prime numbers
+    const primes = [];
+    for (let c = 2; primes.length < 64; c++) {
+      let ok = true;
+      for (const p of primes) { if (p * p > c) break; if (c % p === 0) { ok = false; break; } }
+      if (ok) primes.push(c);
+    }
+    // Constants come from the prime numbers (part of the SHA-256 definition)
+    const K = primes.map((p) => (Math.cbrt(p) * 4294967296) | 0);
+    const H = primes.slice(0, 8).map((p) => (Math.sqrt(p) * 4294967296) | 0);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+    // Pad the message to a multiple of 64 bytes
+    const len = bytes.length;
+    const total = ((len + 9 + 63) >> 6) << 6;
+    const buf = new Uint8Array(total);
+    buf.set(bytes);
+    buf[len] = 0x80;
+    const bits = len * 8;
+    const dv = new DataView(buf.buffer);
+    dv.setUint32(total - 8, Math.floor(bits / 4294967296));
+    dv.setUint32(total - 4, bits >>> 0);
+
+    // Process each 64-byte block
+    const w = new Int32Array(64);
+    for (let off = 0; off < total; off += 64) {
+      for (let t = 0; t < 16; t++) w[t] = dv.getInt32(off + t * 4);
+      for (let t = 16; t < 64; t++) {
+        const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+        const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) | 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let t = 0; t < 64; t++) {
+        const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        const ch = (e & f) ^ (~e & g);
+        const t1 = (h + S1 + ch + K[t] + w[t]) | 0;
+        const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const t2 = (S0 + maj) | 0;
+        h = g; g = f; f = e; e = (d + t1) | 0;
+        d = c; c = b; b = a; a = (t1 + t2) | 0;
+      }
+      H[0] = (H[0] + a) | 0; H[1] = (H[1] + b) | 0; H[2] = (H[2] + c) | 0; H[3] = (H[3] + d) | 0;
+      H[4] = (H[4] + e) | 0; H[5] = (H[5] + f) | 0; H[6] = (H[6] + g) | 0; H[7] = (H[7] + h) | 0;
+    }
+    return H.map((x) => (x >>> 0).toString(16).padStart(8, "0")).join("");
+  }
+
+  // The scrambled code for a room name + password
+  const roomHash = (name, pass) => sha256Hex("kchat:" + name + ":" + pass);
+
+  let formMode = null;   // "add" or "create"
+
+  // Show the form (mode = "add" or "create")
+  function openForm(mode) {
+    formMode = mode;
+    $("formTitle").textContent = mode === "add" ? "Add a room" : "Create a room";
+    $("rfSubmit").textContent = mode === "add" ? "Add room" : "Create room";
+    $("rfName").value = "";
+    $("rfPass").value = "";
+    $("rfError").textContent = "";
+    resetEyes();
+    $("roomForm").hidden = false;
+    $("roomActions").hidden = true;
+    $("rfName").focus();
+  }
+
+  // Hide the form and show the two buttons again
+  function closeForm() {
+    $("roomForm").hidden = true;
+    $("roomActions").hidden = false;
+  }
+
+  // Put a room into this user's Rooms list in Firestore (Users/<password>)
+  async function saveRoomToMyList(roomId) {
+    if (me.rooms.includes(roomId)) return;
+    await updateDoc(doc(db, "Users", myCode), { [roomsField]: arrayUnion(roomId) });
+    me.rooms.push(roomId);
+  }
+
+  $("addRoomBtn").addEventListener("click", () => openForm("add"));
+  $("createRoomBtn").addEventListener("click", () => openForm("create"));
+  $("rfCancel").addEventListener("click", closeForm);
+
+  $("rfSubmit").addEventListener("click", async () => {
+    const name = $("rfName").value.trim();
+    const pass = $("rfPass").value;
+    const err = $("rfError");
+    err.textContent = "";
+
+    // Check what the user typed
+    if (!/^[A-Za-z0-9 _-]{2,30}$/.test(name)) {
+      err.textContent = "Room name: 2-30 letters, numbers, spaces, - or _ only.";
+      return;
+    }
+    if (pass.length < 4) { err.textContent = "Room password needs at least 4 characters."; return; }
+
+    $("rfSubmit").disabled = true;
+    try {
+      const roomRef = doc(db, "rooms", name);
+      const snap = await getDoc(roomRef);
+      const hash = roomHash(name, pass);
+
+      if (formMode === "create") {
+        // CREATE: only developers, and the name must be free
+        if (!me.developer) { err.textContent = "Only developers can create rooms."; }
+        else if (snap.exists()) { err.textContent = "A room with this name already exists."; }
+        else {
+          // A deleted room can leave old messages in Realtime Database.
+          // Do not reuse its name, or the new room would show the old chat.
+          let used = false;
+          if (rtdb) {
+            try { used = (await get(query(ref(rtdb, "rooms/" + name + "/messages"), limitToLast(1)))).exists(); }
+            catch (e) { console.error(e); }
+          }
+          if (used) { err.textContent = "This name still has old messages. Pick another name."; }
+          else {
+            await setDoc(roomRef, { passHash: hash, createdBy: me.name,
+                                    members: me.uid ? { [me.uid]: me.name } : {} });
+            await saveRoomToMyList(name);
+            showRooms();
+          }
+        }
+      } else {
+        // ADD: the room must exist and the password must match.
+        // Same message for both problems so nobody can guess room names.
+        if (!snap.exists() || snap.data().deleted === true || snap.data().passHash !== hash) {
+          err.textContent = "Wrong room name or password.";
+        } else {
+          await saveRoomToMyList(name);
+          // Add me to the room's member list (and clear "removed" if I was removed before)
+          if (me.uid) {
+            await updateDoc(roomRef, { ["members." + me.uid]: me.name, removed: arrayRemove(me.uid) })
+              .catch((e) => console.error(e));
+          }
+          showRooms();
+        }
+      }
+    } catch (e) {
+      err.textContent = "Failed: " + (e.code || e.message);
+      console.error(e);
+    } finally {
+      $("rfSubmit").disabled = false;
+    }
+  });
+
+  // ---------- 7. Open a room, show messages live, select + delete ----------
+  // Messages live in Realtime Database at  rooms/<roomId>/messages/<autoId>
+  // A deleted message is NOT removed. It becomes  { deleted:true, deletedBy:"Name", text:"" }
+  // and the original is saved at  rooms/<roomId>/deleted/<autoId>  (only the DEV Read button shows it)
+
+  // Can this person delete this message?
+  function canDelete(m) {
+    if (!m || m.deleted) return false;                       // already deleted
+    return m.name === me.name || me.developer || ANYONE_CAN_DELETE_ANY;
+  }
+  // Can this person select this message? Devs can select everything (to use Read).
+  function canSelect(m) {
+    if (!m) return false;
+    return me.developer || canDelete(m);
+  }
+  // Full date + time, used in the DEV Read window
+  const fmtDate = (ms) => typeof ms === "number" ? new Date(ms).toLocaleString() : "unknown time";
+
+  // ----- Pop-up window: returns true if OK was pressed, false if Cancel -----
+  function openModal(opts) {
+    return new Promise((resolve) => {
+      $("modalTitle").textContent = opts.title;
+      const body = $("modalBody");
+      body.replaceChildren();
+      if (opts.text) body.textContent = opts.text;
+      if (opts.body) body.appendChild(opts.body);
+      $("modalOk").textContent = opts.okText || "OK";
+      $("modalOk").classList.toggle("danger", !!opts.danger);
+      $("modalCancel").hidden = !!opts.noCancel;
+      $("modal").hidden = false;
+      const done = (answer) => { $("modal").hidden = true; resolve(answer); };
+      $("modalOk").onclick = () => done(true);
+      $("modalCancel").onclick = () => done(false);
+    });
+  }
+
+  // ----- Selection (WhatsApp style) -----
+  // Show the selection bar while something is selected, otherwise the normal top bar
+  function updateSelBar() {
+    const n = selected.size;
+    $("topBar").hidden = n > 0;
+    $("selBar").hidden = n === 0;
+    $("selCount").textContent = n;
+    // Delete icon only if at least one selected message can be deleted by this person
+    $("selDelete").hidden = ![...selected].some((k) => canDelete(msgData.get(k)));
+    // Read button is for developers only
+    $("selRead").hidden = !me || !me.developer;
+  }
+
+  function toggleSelect(key) {
+    const m = msgData.get(key);
+    if (!selected.has(key) && !canSelect(m)) return;         // not allowed to select this one
+    if (selected.has(key)) selected.delete(key); else selected.add(key);
+    const row = document.getElementById("m-" + key);
+    if (row) row.classList.toggle("selected", selected.has(key));
+    updateSelBar();
+  }
+
+  function clearSelection() {
+    for (const key of selected) {
+      const row = document.getElementById("m-" + key);
+      if (row) row.classList.remove("selected");
+    }
+    selected.clear();
+    updateSelBar();
+  }
+
+  // Long press (about half a second) selects a message. When something is
+  // already selected, a short tap selects / un-selects more messages.
+  function attachPressEvents(row, key) {
+    let timer = null, startX = 0, startY = 0;
+    let longPressed = false;      // true right after a long press, so the click that follows is ignored
+    const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+
+    row.addEventListener("pointerdown", (e) => {
+      longPressed = false;
+      startX = e.clientX; startY = e.clientY;
+      cancel();
+      timer = setTimeout(() => {
+        timer = null;
+        longPressed = true;
+        toggleSelect(key);
+        if (navigator.vibrate) navigator.vibrate(20);        // tiny buzz like WhatsApp
+      }, 450);
+    });
+    // If the finger moves, the user is scrolling: not a long press
+    row.addEventListener("pointermove", (e) => {
+      if (Math.abs(e.clientX - startX) > 10 || Math.abs(e.clientY - startY) > 10) cancel();
+    });
+    row.addEventListener("pointerup", cancel);
+    row.addEventListener("pointercancel", cancel);
+    row.addEventListener("pointerleave", cancel);
+    row.addEventListener("click", () => {
+      if (longPressed) { longPressed = false; return; }
+      if (selected.size > 0) toggleSelect(key);
+    });
+    row.addEventListener("contextmenu", (e) => e.preventDefault());   // no phone context menu
+  }
+
+  // ----- Draw (or redraw) one message. Returns true if it is a new message -----
+  function renderMessage(key, m) {
+    const ph = $("placeholder");
+    if (ph) ph.remove();                                     // remove "Loading..." text
+    msgData.set(key, m);
+
+    let row = document.getElementById("m-" + key);
+    const isNew = !row;
+    if (isNew) {
+      row = document.createElement("div");
+      row.id = "m-" + key;
+      attachPressEvents(row, key);
+      $("messages").appendChild(row);
+    }
+    // If this message was selected but this person may not select it any more, un-select it
+    if (selected.has(key) && !canSelect(m)) { selected.delete(key); updateSelBar(); }
+
+    const mine = m.name === me.name;
+    row.className = "mrow" + (mine ? " mine" : "") + (selected.has(key) ? " selected" : "");
+    row.replaceChildren();                                   // clear old content (for redraws)
+
+    const bubble = document.createElement("div");
+    bubble.className = "msg" + (mine ? " mine" : "") + (m.deleted ? " deleted" : "");
+
+    // textContent (not innerHTML) so nobody can inject HTML/scripts
+    const timeEl = document.createElement("div");
+    timeEl.className = "time";
+    // createdAt is a number (milliseconds) set by the Firebase server
+    timeEl.textContent = typeof m.createdAt === "number"
+      ? new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+      : "";
+
+    if (m.deleted) {
+      // Deleted message: only show who deleted it
+      const t = document.createElement("div");
+      t.textContent = "Deleted by " + (m.deletedBy || "someone");
+      bubble.append(t, timeEl);
+    } else {
+      const nameEl = document.createElement("div");
+      nameEl.className = "name";
+      nameEl.textContent = m.name;
+      const textEl = document.createElement("div");
+      textEl.textContent = m.text;
+      bubble.append(nameEl, textEl, timeEl);
+    }
+    row.appendChild(bubble);
+    return isNew;
+  }
+
+  // ----- Top bar buttons while selecting -----
+  $("selClose").addEventListener("click", clearSelection);
+
+  // DELETE icon (everyone)
+  $("selDelete").addEventListener("click", async () => {
+    const room = currentRoom;
+    const keys = [...selected].filter((k) => canDelete(msgData.get(k)));
+    if (!keys.length || !room) return;
+
+    // Is a developer deleting someone else's message? Then mark it (DEV)
+    const others = me.developer && keys.some((k) => msgData.get(k).name !== me.name);
+    const ok = await openModal({
+      title: keys.length > 1 ? "Delete " + keys.length + " messages?" : "Delete message?",
+      text: "Everyone will see \"Deleted by " + me.name + "\" instead."
+          + (others ? "\n\n(DEV) You are deleting messages sent by other people." : ""),
+      okText: "Delete",
+      danger: true
+    });
+    if (!ok) return;
+
+    for (const key of keys) {
+      const m = msgData.get(key);
+      try {
+        // 1) save the original message in the "deleted" area (so devs can read it)
+        await set(ref(rtdb, "rooms/" + room + "/deleted/" + key), {
+          name: m.name, text: m.text, createdAt: m.createdAt,
+          deletedBy: me.name
+        });
+        // 2) change the real message into "deleted by ..."
+        await update(ref(rtdb, "rooms/" + room + "/messages/" + key), {
+          text: "", deleted: true, deletedBy: me.name
+        });
+      } catch (err) {
+        console.error(err);
+        alert("Could not delete. Check internet and Firebase rules.");
+        break;
+      }
+    }
+    clearSelection();
+  });
+
+  // READ (DEV) button: shows details + the original text of deleted messages
+  $("selRead").addEventListener("click", async () => {
+    if (!me.developer) return;                               // developers only
+    const room = currentRoom;
+    const box = document.createElement("div");
+    for (const key of [...selected].sort()) {                // auto ids sort in time order
+      const m = msgData.get(key);
+      if (!m) continue;
+
+      let shown = m;                                         // what we will show as the "text"
+      if (m.deleted) {
+        try {
+          const snap = await get(ref(rtdb, "rooms/" + room + "/deleted/" + key));
+          shown = snap.exists() ? snap.val() : null;
+        } catch (err) { shown = null; console.error(err); }
+      }
+
+      const item = document.createElement("div");
+      item.className = "rinfo";
+      const lines = [
+        ["From: ", m.name],
+        ["Sent: ", fmtDate(m.createdAt)],
+        ["Text: ", shown ? shown.text : "(original text was not saved)"]
+      ];
+      for (const [label, value] of lines) {
+        const line = document.createElement("div");
+        const b = document.createElement("b");
+        b.textContent = label;
+        line.append(b, document.createTextNode(value));      // text only, safe
+        item.appendChild(line);
+      }
+      box.appendChild(item);
+    }
+    await openModal({ title: "Message info (DEV)", body: box, okText: "Close", noCancel: true });
+  });
+
+  // CLEAR CHAT (DEV): deletes every message of the open room, plus the saved copies of deleted messages
+  $("clearChat").addEventListener("click", async () => {
+    if (!me.developer || !currentRoom || !rtdb) return;      // developers only
+    const room = currentRoom;
+    const ok = await openModal({
+      title: "Clear chat (DEV)?",
+      text: "Delete ALL messages in this room for everyone, including the saved copies of deleted messages.\n\nThis cannot be undone.",
+      okText: "Clear chat", danger: true
+    });
+    if (!ok) return;
+    try {
+      await set(ref(rtdb, "rooms/" + room + "/messages"), null);   // writing null deletes the whole node
+      await set(ref(rtdb, "rooms/" + room + "/deleted"), null);
+    } catch (err) {
+      console.error(err);
+      alert("Could not clear the chat. Check internet and Firebase rules.");
+    }
+  });
+
+  // ----- Open a room -----
+  function openRoom(roomId) {
+    clearSelection();
+    msgData.clear();
+    currentRoom = roomId;
+    $("title").textContent = roomId;
+    $("back").hidden = false;          // always lets you go back to the rooms list
+    $("chatStrip").hidden = !me.developer;   // Clear chat strip: developers only
+    $("devbadge").hidden = true;             // keep the top bar roomy: DEV panel button is on the rooms page
+    updateCallButton();
+    const box = $("messages");
+    box.innerHTML = '<div class="empty" id="placeholder">Loading messages…</div>';
+    show("chatView");
+
+    // Show the room title if there is one (optional Firestore doc rooms/<roomId> with a "title")
+    getDoc(doc(db, "rooms", roomId)).then((s) => {
+      if (s.exists() && s.data().title && currentRoom === roomId) $("title").textContent = s.data().title;
+    }).catch(() => {});
+
+    if (!rtdb) {
+      box.innerHTML = '<div class="empty">Add the Realtime Database URL (databaseURL) in index.html.</div>';
+      return;
+    }
+
+    // Latest 100 messages. Auto ids are in time order, so the newest are last.
+    const mref = query(ref(rtdb, "rooms/" + roomId + "/messages"), limitToLast(100));
+
+    // Show a problem on screen (e.g. wrong rules)
+    function showProblem(err) {
+      const ph = document.getElementById("placeholder");
+      if (ph) ph.innerHTML = "Could not load messages.<br>Check Realtime Database rules.";
+      console.error(err);
+    }
+
+    if (stopListening) stopListening();
+
+    // Fires once for each existing message, then again for every new message
+    const offAdded = onChildAdded(mref, (snap) => {
+      if (renderMessage(snap.key, snap.val())) box.scrollTop = box.scrollHeight;   // jump to newest
+    }, showProblem);
+    // Fires when a message changes (for example it was deleted: it becomes "Deleted by ...")
+    const offChanged = onChildChanged(mref, (snap) => renderMessage(snap.key, snap.val()));
+    // Fires if a message is completely removed (old data, or removed in the Firebase console)
+    const offRemoved = onChildRemoved(mref, (snap) => {
+      const el = document.getElementById("m-" + snap.key);
+      if (el) el.remove();
+      msgData.delete(snap.key);
+      selected.delete(snap.key);
+      updateSelBar();
+      // If the chat is now empty (for example after Clear chat), say so
+      if (!box.querySelector(".mrow") && !document.getElementById("placeholder")) {
+        box.innerHTML = '<div class="empty" id="placeholder">No messages yet. Say hi!</div>';
+      }
+    });
+    stopListening = () => { offAdded(); offChanged(); offRemoved(); };
+
+    // If the room is empty, say so
+    get(mref).then((snap) => {
+      const ph = document.getElementById("placeholder");
+      if (!snap.exists() && ph && currentRoom === roomId) ph.textContent = "No messages yet. Say hi!";
+    }).catch(showProblem);
+  }
+
+  // ---------- 8. Send a message ----------
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();                          // stop the page from reloading
+    const text = $("text").value.trim();
+    if (!text || !currentRoom || !rtdb) return;
+    $("send").disabled = true;
+    try {
+      // push() adds a new message with an automatic id
+      await push(ref(rtdb, "rooms/" + currentRoom + "/messages"), {
+        name: me.name,                           // name from the user's record
+        text: text,
+        createdAt: serverTimestamp()             // time set by Firebase server
+      });
+      $("text").value = "";
+    } catch (err) {
+      alert("Could not send. Check internet and Firebase rules.");
+      console.error(err);
+    }
+    $("send").disabled = false;
+    $("text").focus();
+  });
+
+  // ---------- 11. Voice call (group call inside a room, up to 4 people) ----------
+  // The sound goes directly from phone to phone (WebRTC, "peer to peer"), not through Firebase.
+  // Firebase Realtime Database is only used for a moment so the phones can find each other:
+  //   rooms/<room>/call/peers/<callId>            who is in the call right now  { name, t }
+  //   rooms/<room>/call/signals/<callId>/<id>     small messages for one person { from, type, data }
+  // Everyone connects to everyone else ("mesh"), so keep calls small.
+  const MAX_CALL_PEOPLE = 4;
+  const ICE_SERVERS = [                                      // free Google servers that help phones find each other
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" }
+  ];
+
+  let call = null;                 // the call I am in: { room, id, stream, peers, offs, startedAt, timer, muted }
+  const callingRooms = new Map();  // room id -> { count, names } for calls going on right now in my rooms
+  let callWatchKey = "";           // which rooms I am watching
+  let callWatchOffs = [];          // functions that stop watching
+
+  const fmtCallTime = (sec) => Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+
+  // ----- Watching for calls in my rooms (shows the "Join" banner) -----
+  function watchCalls() {
+    if (!rtdb || !me) return;
+    const key = me.rooms.join("|");
+    if (key === callWatchKey) return;                        // already watching these rooms
+    unwatchCalls();
+    callWatchKey = key;
+    for (const roomId of me.rooms) {
+      const off = onValue(ref(rtdb, "rooms/" + roomId + "/call/peers"), (snap) => {
+        const people = Object.values(snap.val() || {}).map((x) => x.name);
+        if (people.length) callingRooms.set(roomId, { count: people.length, names: people });
+        else callingRooms.delete(roomId);
+        renderCallBanner();
+      }, (err) => console.error(err));
+      callWatchOffs.push(off);
+    }
+  }
+  function unwatchCalls() {
+    callWatchOffs.forEach((off) => off());
+    callWatchOffs = [];
+    callWatchKey = "";
+    callingRooms.clear();
+    renderCallBanner();
+  }
+
+  // Banner: "Call in <room> · names   [Join]" (not shown while I am already in a call)
+  function renderCallBanner() {
+    const banner = $("callBanner");
+    let found = null;
+    if (!call) for (const entry of callingRooms) { found = entry; break; }
+    if (!found) { banner.hidden = true; banner.dataset.room = ""; updateCallButton(); return; }
+    const [roomId, info] = found;
+    $("callBannerText").textContent = "Call in " + roomId + " · " + info.names.join(", ");
+    if (banner.dataset.room !== roomId && navigator.vibrate) navigator.vibrate([200, 100, 200]);   // buzz when a call starts
+    banner.dataset.room = roomId;
+    banner.hidden = false;
+    updateCallButton();
+  }
+
+  // The Call button in the chat: "Call" or "Join call"; hidden while I am in a call
+  function updateCallButton() {
+    const btn = $("callTop");
+    if (!currentRoom) { btn.hidden = true; return; }          // only on the chat page
+    btn.hidden = !!call;                                      // while in a call the green bar has the buttons
+    const live = callingRooms.has(currentRoom);
+    $("callTopText").textContent = live ? "Join" : "Call";
+    btn.classList.toggle("live", live);
+  }
+
+  // ----- Joining a call -----
+  async function joinCall(room) {
+    if (call || !rtdb) return;
+    if (!navigator.mediaDevices || !window.RTCPeerConnection) {
+      // Chrome hides the microphone completely on pages that are not https
+      if (!window.isSecureContext) {
+        alert("The microphone only works on a secure (https) page. Open the app from an https link (like GitHub Pages) or from the built APK, not from a file on the phone.");
+      } else {
+        alert("Voice calls are not supported on this device.");
+      }
+      return;
+    }
+    try {                                                    // is the call full?
+      const snap = await get(ref(rtdb, "rooms/" + room + "/call/peers"));
+      if (snap.exists() && Object.keys(snap.val()).length >= MAX_CALL_PEOPLE) {
+        alert("The call is full (" + MAX_CALL_PEOPLE + " people at most).");
+        return;
+      }
+    } catch (err) { console.error(err); }
+
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    } catch (err) {
+      console.error(err);
+      // Tell the real reason so it is easy to fix
+      const why = (err && err.name) ? err.name : "unknown";
+      let help = "Allow microphone access and try again.";
+      if (!window.isSecureContext) {
+        help = "This page is not https. Open the app from an https link (like GitHub Pages) or the built APK.";
+      } else if (why === "NotFoundError") {
+        help = "No microphone was found on this device.";
+      } else if (why === "NotReadableError") {
+        help = "Another app may be using the microphone. Close it and try again.";
+      } else if (why === "NotAllowedError") {
+        help = "Microphone permission was denied for this page. In Chrome open the page settings (icon next to the address) > Permissions > Microphone > Allow. If the page was opened from a file on the phone (content:// or file://), Chrome cannot remember the permission, so open the app from an https link or the built APK.";
+      }
+      alert("Microphone problem (" + why + "). " + help);
+      return;
+    }
+    if (call) { stream.getTracks().forEach((t) => t.stop()); return; }   // joined twice by a double tap
+
+    const c = { room, id: newId(), stream, peers: new Map(), offs: [], startedAt: Date.now(), timer: null, muted: false };
+    call = c;
+    $("callBar").hidden = false;
+    $("callMute").textContent = "Mute";
+    renderCallBar();
+    c.timer = setInterval(renderCallBar, 1000);
+    renderCallBanner();
+
+    try {
+      const base = "rooms/" + room + "/call/";
+      const myRef = ref(rtdb, base + "peers/" + c.id);
+      const mySignals = ref(rtdb, base + "signals/" + c.id);
+      await onDisconnect(myRef).remove();                    // if the app closes, I leave the call by myself
+      await onDisconnect(mySignals).remove();
+      await set(myRef, { name: me.name, t: serverTimestamp() });
+
+      // Messages other people send to me (offers, answers, network info)
+      c.offs.push(onChildAdded(mySignals, (snap) => {
+        handleSignal(c, snap.val());
+        set(ref(rtdb, base + "signals/" + c.id + "/" + snap.key), null).catch(() => {});   // delete it after reading
+      }));
+      // People in the call. The one with the bigger id starts each connection, so two people never start at once.
+      const peersRef = ref(rtdb, base + "peers");
+      c.offs.push(onChildAdded(peersRef, (snap) => {
+        if (call !== c || snap.key === c.id) return;
+        makePeer(c, snap.key, (snap.val() || {}).name, c.id > snap.key);
+      }));
+      c.offs.push(onChildRemoved(peersRef, (snap) => dropPeer(c, snap.key)));
+    } catch (err) {
+      console.error(err);
+      alert("Could not start the call. Check internet and Firebase rules.");
+      hangUp();
+    }
+  }
+
+  // One connection to one other person
+  function makePeer(c, pid, name, initiator) {
+    let p = c.peers.get(pid);
+    if (p) { if (name) p.name = name; renderCallBar(); return p; }
+    p = { pid, name: name || "Someone", pc: new RTCPeerConnection({ iceServers: ICE_SERVERS }),
+          pendingIce: [], state: "connecting", audio: null };
+    c.peers.set(pid, p);
+    c.stream.getTracks().forEach((t) => p.pc.addTrack(t, c.stream));      // send my microphone
+
+    p.pc.onicecandidate = (e) => { if (e.candidate) sendSignal(c, pid, "ice", JSON.stringify(e.candidate)); };
+    p.pc.ontrack = (e) => {                                  // their sound arrives: play it
+      if (!p.audio) {
+        p.audio = document.createElement("audio");
+        p.audio.autoplay = true;
+        $("callAudio").appendChild(p.audio);
+      }
+      p.audio.srcObject = e.streams[0];
+      p.audio.play().catch(() => {});
+    };
+    p.pc.onconnectionstatechange = () => { p.state = p.pc.connectionState; renderCallBar(); };
+
+    if (initiator) {
+      (async () => {
+        try {
+          const offer = await p.pc.createOffer();
+          await p.pc.setLocalDescription(offer);
+          sendSignal(c, pid, "offer", JSON.stringify(p.pc.localDescription));
+        } catch (err) { console.error(err); }
+      })();
+    }
+    renderCallBar();
+    return p;
+  }
+
+  function sendSignal(c, toId, type, data) {
+    Promise.resolve(push(ref(rtdb, "rooms/" + c.room + "/call/signals/" + toId), { from: c.id, type, data }))
+      .catch((err) => console.error(err));
+  }
+
+  // A message from another person: offer, answer or network info (ice)
+  async function handleSignal(c, sig) {
+    if (!sig || call !== c) return;
+    const p = makePeer(c, sig.from, null, false);            // makes the connection if the offer came first
+    const pc = p.pc;
+    try {
+      if (sig.type === "offer") {
+        await pc.setRemoteDescription(JSON.parse(sig.data));
+        await flushIce(p);
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        sendSignal(c, sig.from, "answer", JSON.stringify(pc.localDescription));
+      } else if (sig.type === "answer") {
+        await pc.setRemoteDescription(JSON.parse(sig.data));
+        await flushIce(p);
+      } else if (sig.type === "ice") {
+        const cand = JSON.parse(sig.data);
+        if (pc.remoteDescription) await pc.addIceCandidate(cand);
+        else p.pendingIce.push(cand);                        // too early: keep it until the offer/answer is set
+      }
+    } catch (err) { console.error(err); }
+  }
+  async function flushIce(p) {
+    while (p.pendingIce.length) await p.pc.addIceCandidate(p.pendingIce.shift());
+  }
+
+  // Someone left: close their connection
+  function dropPeer(c, pid) {
+    const p = c.peers.get(pid);
+    if (!p) return;
+    p.pc.close();
+    if (p.audio) { p.audio.srcObject = null; p.audio.remove(); }
+    c.peers.delete(pid);
+    renderCallBar();
+  }
+
+  // ----- The green bar while in a call -----
+  function renderCallBar() {
+    if (!call) return;
+    const sec = Math.floor((Date.now() - call.startedAt) / 1000);
+    $("callTitle").textContent = "Call · " + call.room + " · " + fmtCallTime(sec);
+    const names = ["You" + (call.muted ? " (muted)" : "")];
+    for (const p of call.peers.values()) {
+      names.push(p.name + (p.state === "connected" ? "" : p.state === "failed" ? " (can't connect)" : " (connecting…)"));
+    }
+    $("callNames").textContent = names.join(", ");
+  }
+
+  async function hangUp() {
+    const c = call;
+    if (!c) return;
+    call = null;
+    clearInterval(c.timer);
+    c.offs.forEach((off) => off());
+    for (const pid of [...c.peers.keys()]) dropPeer(c, pid);
+    c.stream.getTracks().forEach((t) => t.stop());           // let go of the microphone
+    $("callBar").hidden = true;
+    try {                                                    // leave the list of people in the call
+      await set(ref(rtdb, "rooms/" + c.room + "/call/peers/" + c.id), null);
+      await set(ref(rtdb, "rooms/" + c.room + "/call/signals/" + c.id), null);
+    } catch (err) { console.error(err); }
+    renderCallBanner();
+    updateCallButton();
+  }
+
+  $("callTop").addEventListener("click", () => { if (currentRoom) joinCall(currentRoom); });
+  $("callJoin").addEventListener("click", () => { const room = $("callBanner").dataset.room; if (room) joinCall(room); });
+  $("callHang").addEventListener("click", hangUp);
+  $("callMute").addEventListener("click", () => {
+    if (!call) return;
+    call.muted = !call.muted;
+    call.stream.getAudioTracks().forEach((t) => { t.enabled = !call.muted; });   // a disabled track sends silence
+    $("callMute").textContent = call.muted ? "Unmute" : "Mute";
+    renderCallBar();
+  });
+
+  // ---------- 10. DEV panel (developers only) ----------
+  // Opened by the "DEV panel" button in the top bar. Two tabs:
+  //   Users (DEV): create a new user (name + password)
+  //   Rooms (DEV): the rooms you are in, with Info (members + remove) and Delete
+  let devTab = "users";          // which tab is open: "users" or "rooms"
+  let devRoomData = new Map();   // room id -> data of the Firestore document rooms/<id> (null = no document)
+
+  // Build one row: name + small grey line + buttons  [label, style, function]
+  function mkRow(name, sub, buttons) {
+    const row = document.createElement("div");
+    row.className = "drow";
+    const left = document.createElement("div");
+    left.className = "dname";
+    left.textContent = name;                                 // text only, safe
+    if (sub) {
+      const sm = document.createElement("div");
+      sm.className = "dsub";
+      sm.textContent = sub;
+      left.appendChild(sm);
+    }
+    row.appendChild(left);
+    for (const [label, style, fn] of buttons || []) {
+      const b = document.createElement("button");
+      b.className = "smallbtn " + style;
+      b.textContent = label;
+      b.addEventListener("click", fn);
+      row.appendChild(b);
+    }
+    return row;
+  }
+  function mkLine(text, cls) {
+    const d = document.createElement("div");
+    d.className = cls;
+    d.textContent = text;
+    return d;
+  }
+
+  // Read the room documents of the rooms this developer is in. Returns true if it worked.
+  async function loadDevRooms() {
+    $("devNote").textContent = "";
+    $("devList").textContent = "Loading…";
+    try {
+      const entries = await Promise.all(me.rooms.map(async (id) => {
+        const snap = await getDoc(doc(db, "rooms", id));
+        return [id, snap.exists() ? snap.data() : null];
+      }));
+      devRoomData = new Map(entries);
+      return true;
+    } catch (err) {
+      console.error(err);
+      $("devList").textContent = "";
+      $("devNote").textContent = "Could not load rooms: " + (err.code || err.message);
+      return false;
+    }
+  }
+
+  // Draw the DEV page (tabs, rooms list and the room info page)
+  function renderDev() {
+    $("tabUsers").classList.toggle("on", devTab === "users");
+    $("tabRooms").classList.toggle("on", devTab === "rooms");
+    $("tabUsers").parentElement.hidden = !!devDetail;        // tabs are hidden on the info page
+    $("devUserForm").hidden = devTab !== "users" || !!devDetail;
+    $("devList").hidden = devTab !== "rooms" && !devDetail;
+
+    const list = $("devList");
+    list.replaceChildren();
+
+    // ----- Room info page: members, with a Remove button each -----
+    if (devDetail) {
+      const id = devDetail.id;
+      const data = devRoomData.get(id);
+      $("title").textContent = "Room info (DEV)";
+      list.append(mkLine(id, "dhead"));
+      if (!data) { list.append(mkLine("This room has no document, so there is no member list.", "dsub")); return; }
+      const members = Object.entries(data.members || {}).sort((a, b) => String(a[1]).localeCompare(String(b[1])));
+      list.append(mkLine(members.length + " member(s). People show up here after they open the app once.", "dsub"));
+      for (const [uid, name] of members) {
+        list.append(mkRow(name + (uid === me.uid ? " (you)" : ""), "", [
+          ["Remove (DEV)", "danger", () => removeMember(id, uid, name)]
+        ]));
+      }
+      return;
+    }
+
+    // ----- Rooms list -----
+    $("title").textContent = "Dev panel (DEV)";
+    if (devTab !== "rooms") return;
+    const ids = [...devRoomData.keys()].filter((id) => !(devRoomData.get(id) && devRoomData.get(id).deleted));
+    list.append(mkLine("Rooms you are in (" + ids.length + ")", "dsub"));
+    for (const id of ids) {
+      const data = devRoomData.get(id);
+      const n = data && data.members ? Object.keys(data.members).length : 0;
+      list.append(mkRow(id, data ? n + " member(s)" : "no room document", [
+        ["Info (DEV)", "alt", () => { devDetail = { type: "room", id }; renderDev(); }],
+        ["Delete (DEV)", "danger", () => deleteRoom(id)]
+      ]));
+    }
+  }
+
+  // Remove a member: they lose the room the next time they open the rooms page
+  async function removeMember(roomId, uid, name) {
+    const ok = await openModal({
+      title: "Remove " + name + "?",
+      text: "Remove " + name + " from room \"" + roomId + "\"?\nThey can only join again with the room password.",
+      okText: "Remove", danger: true
+    });
+    if (!ok) return;
+    try {
+      await updateDoc(doc(db, "rooms", roomId), {
+        ["members." + uid]: deleteField(),     // take them out of the member list
+        removed: arrayUnion(uid)               // their app takes the room off their list
+      });
+      const data = devRoomData.get(roomId);
+      if (data) { delete data.members[uid]; data.removed = [...(data.removed || []), uid]; }
+      renderDev();
+    } catch (err) {
+      console.error(err);
+      alert("Could not remove: " + (err.code || err.message));
+    }
+  }
+
+  // Delete a room: mark it deleted. Every member's app then drops it from their list.
+  async function deleteRoom(roomId) {
+    const ok = await openModal({
+      title: "Delete room?",
+      text: "Delete \"" + roomId + "\"? It disappears for every member and nobody can join it again."
+          + "\n\nChat messages stay in Realtime Database until you delete rooms/" + roomId + " in the Firebase console.",
+      okText: "Delete", danger: true
+    });
+    if (!ok) return;
+    try {
+      const roomRef = doc(db, "rooms", roomId);
+      if (devRoomData.get(roomId)) await updateDoc(roomRef, { deleted: true });
+      else await setDoc(roomRef, { deleted: true });         // hand-made room: create the "deleted" mark
+      // take it off my own list too
+      await updateDoc(doc(db, "Users", myCode), { [roomsField]: arrayRemove(roomId) });
+      me.rooms = me.rooms.filter((r) => r !== roomId);
+      devRoomData.delete(roomId);
+      renderDev();
+    } catch (err) {
+      console.error(err);
+      alert("Could not delete: " + (err.code || err.message));
+    }
+  }
+
+  // Tabs
+  $("tabUsers").addEventListener("click", () => { devTab = "users"; devDetail = null; renderDev(); });
+  $("tabRooms").addEventListener("click", async () => {
+    devTab = "rooms"; devDetail = null;
+    renderDev();
+    if (await loadDevRooms()) renderDev();
+  });
+
+  // Create user: name + password. The password becomes the document id in Users.
+  $("nuBtn").addEventListener("click", async () => {
+    if (!me || !me.developer) return;                        // developers only
+    const name = $("nuName").value.trim();
+    const pass = $("nuPass").value.trim();                   // login also trims, so keep them the same
+    const msg = $("nuMsg");
+    msg.className = "err";
+    msg.textContent = "";
+
+    if (!name || name.length > 30) { msg.textContent = "Name: 1 to 30 characters."; return; }
+    if (pass.length < 6) { msg.textContent = "Password needs at least 6 characters."; return; }
+    if (pass.includes("/") || pass === "." || pass === ".." || /^__.*__$/.test(pass)) {
+      msg.textContent = "This password is not allowed. Try another."; return;
+    }
+
+    $("nuBtn").disabled = true;
+    try {
+      const userRef = doc(db, "Users", pass);
+      if ((await getDoc(userRef)).exists()) {
+        msg.textContent = "This password is already used. Choose another.";
+      } else {
+        // Developer is always false here. It can only be changed in the Firebase console.
+        await setDoc(userRef, { Name: name, Rooms: [], Developer: false, Uid: newId() });
+        $("nuName").value = "";
+        $("nuPass").value = "";
+        resetEyes();
+        msg.className = "err ok";
+        msg.textContent = "User created: " + name + ". They can log in with that password.";
+      }
+    } catch (e) {
+      msg.textContent = "Failed: " + (e.code || e.message);
+      console.error(e);
+    } finally {
+      $("nuBtn").disabled = false;
+    }
+  });
+
+  // The "DEV panel" button opens this page (developers only)
+  $("devbadge").addEventListener("click", () => {
+    if (!me || !me.developer) return;
+    leaveRoom();                         // close an open chat first
+    devOpen = true; devDetail = null; devTab = "users";
+    $("back").hidden = false;
+    show("devView");
+    renderDev();
+  });
+
+  // ---------- Eye button on every password box (tap to show / hide what you type) ----------
+  const EYE_ON  = '<svg viewBox="0 0 24 24"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24"><path d="M17.9 17.9A10.9 10.9 0 0 1 12 19c-7 0-11-7-11-7a19.8 19.8 0 0 1 5.1-5.9M9.9 4.2A10.7 10.7 0 0 1 12 4c7 0 11 7 11 7a19.9 19.9 0 0 1-3.2 4.2M1 1l22 22"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2"/></svg>';
+
+  function addEyes() {
+    document.querySelectorAll('input[type="password"]').forEach((input) => {
+      const wrap = document.createElement("div");            // wrap the box so the eye can sit inside it
+      wrap.className = "pw";
+      input.parentNode.insertBefore(wrap, input);
+      wrap.appendChild(input);
+      input.dataset.eye = "1";
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "eye";
+      btn.setAttribute("aria-label", "Show or hide password");
+      btn.innerHTML = EYE_ON;
+      btn.addEventListener("mousedown", (e) => e.preventDefault());   // keep the keyboard open
+      btn.addEventListener("click", () => {
+        const showIt = input.type === "password";
+        input.type = showIt ? "text" : "password";
+        btn.innerHTML = showIt ? EYE_OFF : EYE_ON;
+      });
+      wrap.appendChild(btn);
+    });
+  }
+  // Hide all passwords again (used after log out, opening a form, creating a user)
+  function resetEyes() {
+    document.querySelectorAll("input[data-eye]").forEach((input) => {
+      input.type = "password";
+      const btn = input.parentNode.querySelector(".eye");
+      if (btn) btn.innerHTML = EYE_ON;
+    });
+  }
+
+  // ---------- 9. On start: always ask for the password ----------
+  localStorage.removeItem("kchatCode");        // clear any password saved by older versions
+  addEyes();                                   // eye button on every password box
+  show("loginView");
+</script>
+</body>
+</html>
